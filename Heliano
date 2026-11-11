@@ -61,3 +61,19 @@ awk '{print $3-$2}' RC.representative.bed | sort -n | tail -1
 ####################################################################
 #pra achar um arquivo
  find /caminho/para/procurar -name "palbiflos_heliano_opt2"
+
+#tamanho medio em um gff3
+#primeiro conferir a coluna
+== Palb_Helitrons_superHQ_v2.gff3
+   2654 helitron
+== Psta_Helitrons_superHQ_v2.gff3
+   4256 helitron
+
+for f in Palb_Helitrons_superHQ_v2.gff3 Psta_Helitrons_superHQ_v2.gff3; do
+  echo "== $f"
+  grep -v '^#' "$f" | awk -F'\t' 'NF>=5 {print $5-$4+1}' | sort -n | awk '{a[NR]=$1; s+=$1} END {printf "N=%d | Média=%.1f | Mediana=%.1f | Min=%d | Max=%d\n", NR, s/NR, (NR%2?a[(NR+1)/2]:(a[NR/2]+a[NR/2+1])/2), a[1], a[NR]}'
+done
+== Palb_Helitrons_superHQ_v2.gff3
+N=2654 | Média=1215.1 | Mediana=414.0 | Min=79 | Max=19985
+== Psta_Helitrons_superHQ_v2.gff3
+N=4256 | Média=1046.3 | Mediana=312.0 | Min=63 | Max=19987
