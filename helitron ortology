@@ -39,16 +39,83 @@ awk -F'\t' '{print $3}' RANCOL-TEs-TEanno.gff3 | sort -u | grep -i helitron # pa
 
     print locus_id, chrom, start, end, strand
   }' RANCOL-TEs-TEanno.gff3 > RANCOL_helitrons.bed
+##############################################################################################
+#na hora de rodar tava dando problema no scf125, pq o BED citava scaffolds que não existem no FASTA
+#entao foi feito um script que lê o próprio TSV de configuração, filtra o BED de cada espécie contra o seu FASTA e gera um TSV novo apontando para os BEDs filtrados.
+cat > filtrar_beds.sh << 'EOF'
+#!/usr/bin/env bash
+# Uso: bash filtrar_beds.sh config_entrada.tsv config_saida.tsv
+set -euo pipefail
 
-#rodar o codigo
-python3 helitron_orthology_pipeline.py \\
-    --config species_config.tsv \\
-    --outdir resultados_helitron \\
-    --term-len 50 \\
-    --flank-len 200 \\
-    --min-pident 80 \\
-    --min-qcov 80 \\
-    --evalue 1e-10 \\
+IN="$1"
+OUT="$2"
+: > "$OUT"
+
+while IFS=$'\t' read -r sp fa bed; do
+  # mantém cabeçalho e linhas vazias
+  if [[ -z "$sp" || "$sp" == \#* ]]; then
+    printf '%s\t%s\t%s\n' "$sp" "$fa" "$bed" >> "$OUT"
+    continue
+  fi
+
+  # expande ~ para o caminho absoluto
+  fa="${fa/#\~/$HOME}"
+  bed="${bed/#\~/$HOME}"
+
+  ids=$(mktemp)
+  grep '>' "$fa" | sed 's/>//' | cut -d' ' -f1 | sort -u > "$ids"
+
+  # detecta em qual coluna do BED estão os scaffolds
+  c1=$(cut -f1 "$bed" | grep -cxFf "$ids" || true)
+  c2=$(cut -f2 "$bed" | grep -cxFf "$ids" || true)
+  col=1
+  if (( c2 > c1 )); then col=2; fi
+
+  out="${bed%.bed}.filtered.bed"
+  awk -v c="$col" 'NR==FNR{ok[$1]=1; next} ($c in ok)' "$ids" "$bed" > "$out"
+
+  total=$(wc -l < "$bed")
+  kept=$(wc -l < "$out")
+  echo "== $sp (scaffold na coluna $col) ==" >&2
+  echo "   $total -> $kept ($((total-kept)) removidos)" >&2
+  if (( total != kept )); then
+    echo "   scaffolds ausentes no FASTA:" >&2
+    cut -f"$col" "$bed" | grep -vxFf "$ids" | sort | uniq -c | sed 's/^/     /' >&2
+  fi
+
+  printf '%s\t%s\t%s\n' "$sp" "$fa" "$out" >> "$OUT"
+  rm -f "$ids"
+done < "$IN"
+
+echo "" >&2
+echo "Config gerada: $OUT" >&2
+EOF
+#Rodar sobre o TSV original (com as 4 espécies)
+bash filtrar_beds.sh species_config_helitron_orthology.tsv species_config_helitron_orthology_filtered.tsv
+#################################################################################################
+#rodar o codigo pras 4 especies
+screen -S ort_1
+python3 helitron_orthology_pipeline.py \
+    --config species_config_helitron_orthology_filtered.tsv \
+    --outdir resultados_helitron_orthology_filtered \
+    --term-len 50 \
+    --flank-len 200 \
+    --min-pident 80 \
+    --min-qcov 80 \
+    --evalue 1e-10 \
+    --threads 4
+#rodar pra apenas alb e sta 
+grep -E '^#|^(Pstaminea|Palbiflos)' species_config_helitron_orthology_filtered.tsv > species_config_helitron_orthology_alb_e_sta_filtered.tsv
+cat species_config_helitron_orthology_alb_e_sta_filtered.tsv
+screen -S ort_2
+python3 helitron_orthology_pipeline.py \
+    --config species_config_helitron_orthology_alb_e_sta_filtered.tsv \
+    --outdir resultados_helitron_orthology_alb_e_sta_filtered \
+    --term-len 50 \
+    --flank-len 200 \
+    --min-pident 80 \
+    --min-qcov 80 \
+    --evalue 1e-10 \
     --threads 4
 """
 
