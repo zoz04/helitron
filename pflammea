@@ -1,0 +1,31 @@
+contar os helitrons filtrados mais de 90% das p flammea
+cat > ~/enzo/Pflammea/conta_edta.sh << 'EOF'
+#!/bin/bash
+# uso: conta_edta.sh RANCOL_helitrons_identity0.9.bed   (rodar dentro da pasta da espécie)
+sp=$1; bed=$2
+gff=${sp}-TEs-TEanno.gff3
+
+awk -F'\t' '$3=="helitron"{
+    match($9,/ID=[^;]+/); id=substr($9,RSTART+3,RLENGTH-3);
+    match($9,/classification=[^;]+/); cl=substr($9,RSTART+15,RLENGTH-15);
+    print id"\t"cl}' $gff > ${sp}_id_class.tsv
+
+read tot ta tn < <(awk -F'\t' '{t++; if($2=="DNA/Helitron/autonomous")a++; else if($2=="DNA/Helitron/non-auto")n++}
+     END{print t, a+0, n+0}' ${sp}_id_class.tsv)
+
+awk -F'\t' -v sp=$sp -v tot=$tot -v ta=$ta -v tn=$tn '
+  NR==FNR{cl[$1]=$2; next}
+  {t++; if(cl[$1]=="DNA/Helitron/autonomous")a++; else if(cl[$1]=="DNA/Helitron/non-auto")n++; else o++}
+  END{printf "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", sp, tot, ta, tn, t, a+0, n+0, o+0}' ${sp}_id_class.tsv $bed
+EOF
+chmod +x ~/enzo/Pflammea/conta_edta.sh
+
+echo -e "especie\ttotal_EDTA\tEDTA_auto\tEDTA_nonauto\talta_conf\talta_auto\talta_nonauto\toutros"
+cd ~/enzo/Pflammea/pflammea_mar
+../conta_edta.sh RANCOL RANCOL_helitrons_identity0.9.bed
+
+cd ../pflammea_montanha
+../conta_edta.sh MARCOL MARCOL_helitrons_identity0.9.bed
+especie total_EDTA      EDTA_auto       EDTA_nonauto    alta_conf       alta_auto       alta_nonauto    outros
+RANCOL  146569  4467    142102  10156   250     9906    0
+MARCOL  142519  1913    140606  12771   369     12402   0
