@@ -29,3 +29,71 @@ cd ../pflammea_montanha
 especie total_EDTA      EDTA_auto       EDTA_nonauto    alta_conf       alta_auto       alta_nonauto    outros
 RANCOL  146569  4467    142102  10156   250     9906    0
 MARCOL  142519  1913    140606  12771   369     12402   0
+####################################################################
+Para comparar os dois pipelines, o critério é a sobreposição das coordenadas genômicas, entao usei bedtools intersect
+nano comuns.sh
+#!/bin/bash
+# uso: comuns.sh ESPECIE HELIANO.bed EDTA.bed
+sp=$1; hel=$2; edta=$3
+
+# padroniza: chr start end id score strand
+cut -f1-6 $hel | sort -k1,1 -k2,2n > ${sp}_H.bed
+awk 'BEGIN{OFS="\t"}{print $2,$3,$4,$1,0,$5}' $edta | sort -k1,1 -k2,2n > ${sp}_E.bed
+
+# EDTA fundido: junta fragmentos a ate 100 bp
+bedtools merge -i ${sp}_E.bed -d 100 -s -c 6 -o distinct > ${sp}_Em.bed
+
+nH=$(wc -l < ${sp}_H.bed)
+nE=$(wc -l < ${sp}_E.bed)
+nEm=$(wc -l < ${sp}_Em.bed)
+
+# 1) Qualquer sobreposicao (>=1 bp)
+h_any=$(bedtools intersect -a ${sp}_H.bed -b ${sp}_E.bed -u | wc -l)
+e_any=$(bedtools intersect -a ${sp}_E.bed -b ${sp}_H.bed -u | wc -l)
+
+# 2) HELIANO com >=50% do comprimento coberto por EDTA (fundido)
+h_50=$(bedtools intersect -a ${sp}_H.bed -b ${sp}_Em.bed -f 0.5 -u | wc -l)
+
+# 3) Sobreposicao reciproca >=50%
+h_r50=$(bedtools intersect -a ${sp}_H.bed -b ${sp}_Em.bed -f 0.5 -r -u | wc -l)
+
+echo -e "especie\tHELIANO_total\tEDTA_total\tEDTA_fundido\tH_com_overlap\tE_com_overlap\tH_cobertos50\tH_recip50"
+echo -e "$sp\t$nH\t$nE\t$nEm\t$h_any\t$e_any\t$h_50\t$h_r50"
+echo -e "exclusivos HELIANO (overlap>=1bp): $((nH-h_any))"
+echo -e "exclusivos EDTA    (overlap>=1bp): $((nE-e_any))"
+#dei permissao
+hmod +x comuns.sh
+tail -n 3 comuns.sh      # deve terminar no echo "exclusivos EDTA..."
+which bedtools           # deve mostrar um caminho; se vazio: conda install -c bioconda bedtools
+echo -e "$sp\t$nH\t$nE\t$nEm\t$h_any\t$e_any\t$h_50\t$h_r50"
+echo -e "exclusivos HELIANO (overlap>=1bp): $((nH-h_any))"
+echo -e "exclusivos EDTA    (overlap>=1bp): $((nE-e_any))"
+/usr/bin/bedtools
+#rodei
+ cd ~/enzo/Pflammea/pflammea_mar
+../comuns.sh pflammea_mar /home/dcanal/enzo/Varani/curadoria_manual/dri/pflamea/RANCOL_HELIANO/RC.representative.bed RANCOL_helitrons_identity0.9.bed
+
+cd ../pflammea_montanha
+../comuns.sh pflammea_montanha /home/dcanal/enzo/Varani/curadoria_manual/dri/pflamea/MARCOL_HELIANO/RC.representative.bed MARCOL_helitrons_identity0.9.bed
+
+especie HELIANO_total   EDTA_total      EDTA_fundido    H_com_overlap   E_com_overlap   H_cobertos50    H_recip50
+pflammea_montanha       1305    12771   11638   444     910     37      30
+exclusivos HELIANO (overlap>=1bp): 861
+exclusivos EDTA    (overlap>=1bp): 11861
+
+#Ainda não dá para dar o número final, porque o H_cobertos50 que você tem está subestimado (corrigido na mensagem anterior) e o loop de cobertura acumulada ainda não foi rodado.
+for sp in pflammea_mar pflammea_montanha; do
+  cd ~/enzo/Pflammea/$sp
+  bedtools coverage -a ${sp}_H.bed -b ${sp}_Em.bed 2>/dev/null > ${sp}_H_cov.tsv
+
+  # HELIANO: comuns e exclusivos (a ultima coluna e a fracao coberta)
+  awk '$NF>=0.5' ${sp}_H_cov.tsv | cut -f1-6 > ${sp}_comuns_H.bed
+  awk '$NF<0.5'  ${sp}_H_cov.tsv | cut -f1-6 > ${sp}_so_HELIANO.bed
+
+  # EDTA (elementos fundidos): os que correspondem aos comuns e os sem nenhum overlap
+  bedtools intersect -a ${sp}_Em.bed -b ${sp}_comuns_H.bed -u 2>/dev/null > ${sp}_comuns_EDTA.bed
+  bedtools intersect -a ${sp}_Em.bed -b ${sp}_H.bed -v 2>/dev/null > ${sp}_so_EDTA.bed
+
+  echo "== $sp"
+  wc -l ${sp}_comuns_H.bed ${sp}_so_HELIANO.bed ${sp}_comuns_EDTA.bed ${sp}_so_EDTA.bed
+done
