@@ -1,0 +1,113 @@
+
+> # Figura 4: DMRs hipo e hipermetiladas nos contextos CpG, CHG e CHH
+> library(ggplot2)
+> 
+> # ---- Ajuste aqui -------------------------------------------------------------
+> pasta <- "C:/Users/ebra1/Downloads/leeg/DMRs"
+> arquivo_helitrons <- "C:/Users/ebra1/Downloads/leeg/Psta_Helitrons_superHQ_v2.gff3"
+> # NULL = conta todas as DMRs dos CSVs
+> 
+> # código usado no nome do arquivo = rótulo na figura (de cima para baixo)
+> comparacoes <- c(
++     "CHA_alb_sta"  = "Simpátrica – Chacrinha",
++     "urca_alb_sta" = "Simpátrica – Urca",
++     "ALLO_alb_sta" = "Alopátrica – Itacoatiara × Pedra Bonita",
++     # as duas abaixo só entram se os CSVs existirem (confira os nomes)
++     "urca_alb_hib" = "Simpátrica – Urca (alb × hib)",
++     "urca_sta_hib" = "Simpátrica – Urca (sta × hib)"
++ )
+> contextos <- c("CpG", "CHG", "CHH")
+> 
+> # Cromossomos "_inv" nos CSVs: se a sequência foi invertida (reverso complementar)
+> # DEPOIS da anotação dos Helitrons, informe o índice .fai do genoma para converter
+> # as coordenadas. NULL = assume que CSVs e GFF usam as mesmas coordenadas.
+> arquivo_fai <- NULL     # ex.: "Psta_genoma.fasta.fai"
+> # ------------------------------------------------------------------------------
+> 
+> ler_helitrons <- function(arq) {
++     x <- read.delim(arq, header = FALSE, comment.char = "#")
++     if (grepl("\\.bed$", arq, ignore.case = TRUE))
++         data.frame(chr = x[[1]], start = x[[2]] + 1, end = x[[3]])  # BED começa em 0
++     else
++         data.frame(chr = x[[1]], start = x[[4]], end = x[[5]])      # GFF/GTF
++ }
+> helitrons <- if (!is.null(arquivo_helitrons)) ler_helitrons(arquivo_helitrons)
+> 
+> # mantém as DMRs com pelo menos 1 pb de sobreposição com algum Helitron
+> filtrar <- function(d) {
++     invertidos <- unique(d$chr[grepl("_inv$", d$chr)])
++     d$chr <- sub("_inv$", "", d$chr)   # mesmo nome usado no GFF
++     if (!is.null(arquivo_fai)) {
++         fai <- read.delim(arquivo_fai, header = FALSE)
++         tamanho <- setNames(fai[[2]], sub("_inv$", "", fai[[1]]))
++         i <- d$chr %in% sub("_inv$", "", invertidos)
++         stopifnot("Cromossomo ausente no .fai" = all(d$chr[i] %in% names(tamanho)))
++         inicio <- tamanho[d$chr[i]] - d$end[i] + 1
++         d$end[i] <- tamanho[d$chr[i]] - d$start[i] + 1
++         d$start[i] <- inicio
++     }
++     manter <- vapply(seq_len(nrow(d)), function(i) {
++         any(helitrons$chr == d$chr[i] &
++                 helitrons$start <= d$end[i] & helitrons$end >= d$start[i])
++     }, logical(1))
++     d[manter, ]
++ }
+> 
+> contar <- function(contexto, codigo) {
++     arq <- file.path(pasta, sprintf("%s_%s_DMRs_significativas.csv", contexto, codigo))
++     if (!file.exists(arq)) {
++         message("Arquivo não encontrado: ", arq)
++         return(NULL)
++     }
++     d <- read.csv(arq)
++     if (!is.null(helitrons)) d <- filtrar(d)
++     data.frame(contexto = contexto, codigo = codigo,
++                tipo = c("Hipometilação", "Hipermetilação"),
++                n = c(sum(d$result == "hypo"), sum(d$result == "hyper")))
++ }
+> 
+> grade <- expand.grid(contexto = contextos, codigo = names(comparacoes),
++                      stringsAsFactors = FALSE)
+> dados <- do.call(rbind, Map(contar, grade$contexto, grade$codigo))
+Arquivo não encontrado: C:/Users/ebra1/Downloads/leeg/DMRs/CpG_urca_alb_hib_DMRs_significativas.csv
+Arquivo não encontrado: C:/Users/ebra1/Downloads/leeg/DMRs/CHG_urca_alb_hib_DMRs_significativas.csv
+Arquivo não encontrado: C:/Users/ebra1/Downloads/leeg/DMRs/CHH_urca_alb_hib_DMRs_significativas.csv
+Arquivo não encontrado: C:/Users/ebra1/Downloads/leeg/DMRs/CpG_urca_sta_hib_DMRs_significativas.csv
+Arquivo não encontrado: C:/Users/ebra1/Downloads/leeg/DMRs/CHG_urca_sta_hib_DMRs_significativas.csv
+Arquivo não encontrado: C:/Users/ebra1/Downloads/leeg/DMRs/CHH_urca_sta_hib_DMRs_significativas.csv
+> stopifnot("Nenhum CSV encontrado: confira 'pasta'" = !is.null(dados))
+> 
+> dados$valor <- ifelse(dados$tipo == "Hipometilação", -dados$n, dados$n)
+> dados$comparacao <- factor(comparacoes[dados$codigo], levels = rev(comparacoes))
+> dados$painel <- factor(dados$contexto, levels = contextos,
++                        labels = paste0(c("A", "B", "C"), "   ", contextos))
+> dados$tipo <- factor(dados$tipo, levels = c("Hipometilação", "Hipermetilação"))
+> 
+> maximo <- max(dados$n)
+> quebras <- pretty(c(-maximo, maximo), n = 4)
+> 
+> figura <- ggplot(dados, aes(valor, comparacao, fill = tipo)) +
++     geom_col(width = 0.6) +
++     geom_vline(xintercept = 0, linewidth = 0.3) +
++     geom_text(aes(label = valor, hjust = ifelse(tipo == "Hipometilação", 1.12, -0.12)),
++               size = 2.8) +
++     facet_wrap(~painel, nrow = 1) +
++     scale_x_continuous(breaks = quebras, labels = abs(quebras),
++                        expand = expansion(mult = 0.32)) +
++     scale_fill_manual(values = c("Hipometilação" = "#0072B2",
++                                  "Hipermetilação" = "#D55E00")) +
++     labs(x = "Número de DMRs", y = NULL, fill = NULL) +
++     theme_classic(base_size = 10) +
++     theme(legend.position = "bottom",
++           strip.background = element_blank(),
++           strip.text = element_text(face = "bold", size = 11),
++           axis.line.y = element_blank(),
++           axis.ticks.y = element_blank(),
++           axis.text = element_text(colour = "black"),
++           panel.spacing = unit(0.8, "lines"))
+> 
+> print(figura)
+> ggsave("Figura4_DMRs.png", figura, width = 10, height = 3.8, dpi = 600, bg = "white")
+> ggsave("Figura4_DMRs.pdf", figura, width = 10, height = 3.8, device = cairo_pdf)
+> write.csv(dados[, c("contexto", "codigo", "tipo", "n")],
++           "Figura4_contagens.csv", row.names = FALSE)
