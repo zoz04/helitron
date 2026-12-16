@@ -77,3 +77,7 @@ done
 N=2654 | Média=1215.1 | Mediana=414.0 | Min=79 | Max=19985
 == Psta_Helitrons_superHQ_v2.gff3
 N=4256 | Média=1046.3 | Mediana=312.0 | Min=63 | Max=19987
+#########################
+ai pra fazer o do heliano
+pasta <- "C:/Users/ebra1/Downloads/leeg/DMRs"
+arquivo_helitrons <- "C:/Users/ebra1/Downloads/leeg/RC.representative.sta.heliano.bed"
